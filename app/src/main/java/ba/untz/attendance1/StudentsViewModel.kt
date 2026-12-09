@@ -1,6 +1,8 @@
 package ba.untz.attendance1
 
 
+
+
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -14,15 +16,10 @@ import kotlinx.serialization.SerializationException
 import retrofit2.HttpException
 import java.io.IOException
 
-enum class SortOrder {
-    NAME,
-    YEAR
-}
-
 data class StudentsUiState(
     val students: List<StudentDto> = emptyList(),
-    val sort: SortOrder = SortOrder.NAME, // Part 5
-    val lastSync: Long? = null,           // Part 5
+    val sort: SortOrder = SortOrder.NAME,
+    val lastSync: Long? = null,
     val refreshing: Boolean = false,
     val error: String? = null
 )
@@ -32,14 +29,23 @@ private data class RefreshStatus(
     val error: String? = null
 )
 
-class StudentsViewModel(private val repository: StudentsRepository) : ViewModel() {
+class StudentsViewModel(
+    private val repository: StudentsRepository,
+    private val settings: SettingsRepository
+) : ViewModel() {
 
     private val status = MutableStateFlow(RefreshStatus())
 
     val uiState: StateFlow<StudentsUiState> =
-        combine(repository.students, status) { students, st ->
+        combine(repository.students, settings.settings, status) { students, prefs, st ->
+            val sortedStudents = when (prefs.sort) {
+                SortOrder.NAME -> students.sortedBy { it.name.lowercase() }
+                SortOrder.INDEX -> students.sortedBy { it.index.lowercase() }
+            }
             StudentsUiState(
-                students = students,
+                students = sortedStudents,
+                sort = prefs.sort,
+                lastSync = prefs.lastSync,
                 refreshing = st.refreshing,
                 error = st.error
             )
@@ -55,6 +61,7 @@ class StudentsViewModel(private val repository: StudentsRepository) : ViewModel(
             status.value = RefreshStatus(refreshing = true, error = null)
             try {
                 repository.refresh()
+                settings.setLastSync(System.currentTimeMillis())
                 status.value = RefreshStatus(refreshing = false, error = null)
             } catch (e: IOException) {
                 Log.e("Lab8", "Network error", e)
@@ -77,5 +84,10 @@ class StudentsViewModel(private val repository: StudentsRepository) : ViewModel(
             }
         }
     }
-}
 
+    fun setSort(sort: SortOrder) {
+        viewModelScope.launch {
+            settings.setSort(sort)
+        }
+    }
+}

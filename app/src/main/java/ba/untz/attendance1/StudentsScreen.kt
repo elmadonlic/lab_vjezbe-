@@ -1,5 +1,6 @@
 package ba.untz.attendance1
 
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -13,6 +14,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Card
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -32,21 +34,38 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import ba.untz.attendance1.ui.theme.Attendance1Theme
 import coil3.compose.AsyncImage
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+// minSdk is 24, and java.time only works from 26, hence SimpleDateFormat
+fun lastSyncLabel(time: Long?): String =
+    if (time == null) "Never synced"
+    else "Last sync: " + SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.getDefault()).format(Date(time))
 
 @Composable
 fun StudentsRoute(modifier: Modifier = Modifier) {
-    val context = LocalContext.current.applicationContext // not the Activity: the ViewModel lives longer
+    val context = LocalContext.current.applicationContext
     val vm: StudentsViewModel = viewModel {
-        StudentsViewModel(StudentsRepository(Network.api, AppDatabase.get(context).studentDao()))
+        StudentsViewModel(
+            repository = StudentsRepository(Network.api, AppDatabase.get(context).studentDao()),
+            settings = SettingsRepository(context.settingsDataStore)
+        )
     }
     val state by vm.uiState.collectAsStateWithLifecycle()
-    StudentsScreen(state = state, onRefresh = vm::refresh, modifier = modifier)
+    StudentsScreen(
+        state = state,
+        onRefresh = vm::refresh,
+        onSortChange = vm::setSort,
+        modifier = modifier
+    )
 }
 
 @Composable
 fun StudentsScreen(
     state: StudentsUiState,
     onRefresh: () -> Unit,
+    onSortChange: (SortOrder) -> Unit,
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -70,6 +89,25 @@ fun StudentsScreen(
             ) {
                 Text("Refresh")
             }
+        }
+
+        Text(
+            text = lastSyncLabel(state.lastSync),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(
+                selected = state.sort == SortOrder.NAME,
+                onClick = { onSortChange(SortOrder.NAME) },
+                label = { Text("Name") }
+            )
+            FilterChip(
+                selected = state.sort == SortOrder.INDEX,
+                onClick = { onSortChange(SortOrder.INDEX) },
+                label = { Text("Index") }
+            )
         }
 
         if (state.refreshing) {
@@ -153,7 +191,8 @@ private fun StudentsPreview() {
                 ),
                 error = "Offline. Showing saved students."
             ),
-            onRefresh = {}
+            onRefresh = {},
+            onSortChange = {}
         )
     }
 }
