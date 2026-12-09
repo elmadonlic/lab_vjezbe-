@@ -1,26 +1,22 @@
 package ba.untz.attendance1
 
-
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -29,73 +25,74 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.painter.ColorPainter
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import coil3.compose.AsyncImage
 import ba.untz.attendance1.ui.theme.Attendance1Theme
+import coil3.compose.AsyncImage
 
 @Composable
-fun StudentsRoute(
-    modifier: Modifier = Modifier,
-    viewModel: StudentsViewModel = viewModel()
-) {
-    val state by viewModel.uiState.collectAsStateWithLifecycle()
-    StudentsScreen(
-        state = state,
-        onRetry = viewModel::load,
-        modifier = modifier
-    )
+fun StudentsRoute(modifier: Modifier = Modifier) {
+    val context = LocalContext.current.applicationContext // not the Activity: the ViewModel lives longer
+    val vm: StudentsViewModel = viewModel {
+        StudentsViewModel(StudentsRepository(Network.api, AppDatabase.get(context).studentDao()))
+    }
+    val state by vm.uiState.collectAsStateWithLifecycle()
+    StudentsScreen(state = state, onRefresh = vm::refresh, modifier = modifier)
 }
 
 @Composable
 fun StudentsScreen(
     state: StudentsUiState,
-    onRetry: () -> Unit,
+    onRefresh: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    when (state) {
-        is StudentsUiState.Loading -> {
-            Box(
-                modifier = modifier.fillMaxSize(),
-                contentAlignment = Alignment.Center
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "Students (${state.students.size})",
+                style = MaterialTheme.typography.headlineSmall
+            )
+            TextButton(
+                onClick = onRefresh,
+                enabled = !state.refreshing
             ) {
-                CircularProgressIndicator()
+                Text("Refresh")
             }
         }
 
-        is StudentsUiState.Error -> {
-            Column(
-                modifier = modifier
-                    .fillMaxSize()
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.Center,
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Text(
-                    text = state.message,
-                    style = MaterialTheme.typography.bodyLarge
-                )
-                Spacer(modifier = Modifier.height(12.dp))
-                Button(onClick = onRetry) {
-                    Text(text = "Try again")
-                }
-            }
+        if (state.refreshing) {
+            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
         }
 
-        is StudentsUiState.Success -> {
+        state.error?.let { errorMessage ->
+            Text(
+                text = errorMessage,
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodyMedium
+            )
+        }
+
+        if (state.students.isEmpty() && !state.refreshing) {
+            Text(
+                text = "No saved students yet. Connect to the internet and tap Refresh.",
+                style = MaterialTheme.typography.bodyMedium
+            )
+        } else {
             LazyColumn(
-                modifier = modifier.fillMaxSize(),
-                contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                item {
-                    Text(
-                        text = "Students (${state.students.size})",
-                        style = MaterialTheme.typography.headlineSmall
-                    )
-                }
                 items(
                     items = state.students,
                     key = { it.id }
@@ -145,39 +142,18 @@ fun StudentRow(
 
 @Preview(showBackground = true)
 @Composable
-private fun StudentsLoadingPreview() {
+private fun StudentsPreview() {
     Attendance1Theme {
         StudentsScreen(
-            state = StudentsUiState.Loading,
-            onRetry = {}
-        )
-    }
-}
-
-@Preview(showBackground = true)
-@Composable
-private fun StudentsErrorPreview() {
-    Attendance1Theme {
-        StudentsScreen(
-            state = StudentsUiState.Error("No internet or the server is not responding."),
-            onRetry = {}
-        )
-    }
-}
-
-@Preview(showBackground = true)
-@Composable
-private fun StudentsSuccessPreview() {
-    Attendance1Theme {
-        StudentsScreen(
-            state = StudentsUiState.Success(
-                listOf(
+            state = StudentsUiState(
+                students = listOf(
                     StudentDto(1, "Amina Bajrektarević", "IB101", 2, ""),
                     StudentDto(2, "Amir Imširović", "IB102", 2, ""),
                     StudentDto(3, "Faris Ćosić", "IB103", 2, "")
-                )
+                ),
+                error = "Offline. Showing saved students."
             ),
-            onRetry = {}
+            onRefresh = {}
         )
     }
 }
